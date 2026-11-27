@@ -132,6 +132,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;paddi
 <section class="band"><div class="wrap">
   <h2>3 · Roster</h2>
   <div id="roster"><div class="empty">Load a sheet to see players, their teams and hours.</div></div>
+  <div id="look"></div>
   <details><summary>Character name linking (aliases)</summary>
     <p class="mini">Each line: <code>Canonical name = spelling, spelling, …</code>. Spellings ignore case, spaces and dots. Two teams of the same person that share any linked character can't both be used.</p>
     <textarea id="aliases"></textarea>
@@ -196,8 +197,7 @@ function parseCSV(text) {
 /* ---------- unit aliases ---------- */
 const DEFAULT_ALIASES = `Anis: Star = anis, staranis, anisstar, anis.s, anis:star, anis star
 Summer Anis = sanis, s.anis, aniss, summeranis, sparklinganis
-Rapi: Red Hood = rrh, rhh, rapiredhood, rrapi, rapipi, redhood
-Rapi = rapi
+Rapi: Red Hood = rrh, rhh, rapi, rapiredhood, rrapi, rapipi, redhood
 Summer Cinderella = scindy, s.cindy, sindy, summercindy, summercinderella, scinderella, xcindy, scinde
 Cinderella = cindy, cinderella, cinde
 Ade: Agent Bunny = bade, b.ade, ade, bunnyade
@@ -234,6 +234,32 @@ function buildAliasMap(text) {
     for (const a of m.slice(1).join('=').split(',')) { const k = squash(a); if (k) map.set(k, canon); }
   }
   return map;
+}
+function applyMerges(map, merges) {
+  for (const [a, b] of merges || []) {
+    for (const [k, v] of map) if (v === b) map.set(k, a);
+    map.set(squash(b), a);
+    if (!map.has(squash(a))) map.set(squash(a), a);
+  }
+  return map;
+}
+/* pairs of character names that might be the same Nikke written two ways, and that at least one player has in different teams */
+function findLookalikes(players) {
+  const names = [...new Set(players.flatMap(p => p.teams.flatMap(t => t.units)))];
+  const out = [];
+  for (const a of names) for (const b of names) {
+    if (a >= b && !(squash(b).includes(squash(a)))) continue;
+    if (a === b) continue;
+    const x = squash(a), y = squash(b);
+    const sim = (x.length >= 3 && y.includes(x)) || (y.length >= 3 && x.includes(y)) || (Math.min(x.length, y.length) >= 4 && lev(x, y) <= 1);
+    if (!sim) continue;
+    const short = x.length <= y.length ? a : b, long = short === a ? b : a;
+    if (out.some(o => o.a === short && o.b === long)) continue;
+    const both = players.filter(p => p.teams.some(t => t.units.includes(short)) && p.teams.some(t => t.units.includes(long))).map(p => p.name);
+    const together = players.filter(p => p.teams.some(t => t.units.includes(short) && t.units.includes(long))).map(p => p.name);
+    if (both.length) out.push({ a: long, b: short, both, together });
+  }
+  return out.sort((p, q) => q.both.length - p.both.length);
 }
 function canonUnit(raw, aliasMap) {
   const t = String(raw || '').trim();
@@ -669,7 +695,7 @@ function optimize(problem, opts = {}) {
   return plan;
 }
 
-if (typeof module !== 'undefined') module.exports = { ELEMENTS, normEl, parseDmg, parseCSV, DEFAULT_ALIASES, buildAliasMap, canonUnit, parseMocks, parseAvailability, matchNames, nameScore, buildLoadouts, optimize, isGreen };
+if (typeof module !== 'undefined') module.exports = { applyMerges, findLookalikes, ELEMENTS, normEl, parseDmg, parseCSV, DEFAULT_ALIASES, buildAliasMap, canonUnit, parseMocks, parseAvailability, matchNames, nameScore, buildLoadouts, optimize, isGreen };
 
 </script>
 <script>
@@ -689,7 +715,8 @@ const S = {
   grid: null, availCells: null, parsed: null, avail: [], hp: store.get('hp', {}),
   nameMap: store.get('nameMap', {}), ov: store.get('ov', {}), plans: [], sel: 0, sheetId: '', tabs: []
 };
-$('aliases').value = store.get('aliases', DEFAULT_ALIASES);
+$('aliases').value = store.get('aliases2', DEFAULT_ALIASES);
+S.merges = store.get('merges', []);
 $('url').value = store.get('url', '');
 ['margin', 'utcOff', 'horizon', 'blankAvail', 'okT', 'okH'].forEach(id => { const v = store.get(id, null); if (v != null) $(id).value = v; $(id).addEventListener('change', () => store.set(id, $(id).value)); });
 
@@ -809,9 +836,10 @@ $('file').onchange = async e => {
 };
 
 /* ---------- parse + roster ---------- */
-const aliasMap = () => buildAliasMap($('aliases').value);
-$('btnAliases').onclick = () => { store.set('aliases', $('aliases').value); ingest(); };
-$('btnAliasReset').onclick = () => { $('aliases').value = DEFAULT_ALIASES; store.set('aliases', DEFAULT_ALIASES); ingest(); };
+const baseAliasMap = () => buildAliasMap($('aliases').value);
+const aliasMap = () => applyMerges(baseAliasMap(), S.merges);
+$('btnAliases').onclick = () => { store.set('aliases2', $('aliases').value); ingest(); };
+$('btnAliasReset').onclick = () => { $('aliases').value = DEFAULT_ALIASES; store.set('aliases2', DEFAULT_ALIASES); S.merges = []; store.set('merges', []); ingest(); };
 
 function ingest() {
   const warns = [];
@@ -831,7 +859,7 @@ function ingest() {
   setStatus(players.length ? `Loaded <b>${players.length}</b> players, <b>${teams}</b> teams${S.avail.length ? `, <b>${S.avail.length}</b> availability rows` : ', no availability'}. Boss HP found for level${Object.keys(S.parsed.hp).length === 1 ? '' : 's'} <b>${Object.keys(S.parsed.hp).join(', ') || 'none'}</b>.` : '<span class="warn">No mocks found in that tab. It needs a header row with Player, Element, Team 1 … Mock 1 ….</span>');
   $('warnBox').style.display = warns.length ? '' : 'none';
   $('warnList').innerHTML = warns.map(w => `<li>${esc(w)}</li>`).join('');
-  renderHP(); renderRoster(); renderUnits();
+  renderHP(); renderRoster(); renderUnits(); renderLookalikes();
 }
 
 function renderHP() {
@@ -887,6 +915,26 @@ function renderRoster() {
   });
 }
 
+function renderLookalikes() {
+  if (!S.grid) { $('look').innerHTML = ''; return; }
+  const base = parseMocks(S.grid, baseAliasMap()).players;
+  const pairs = findLookalikes(base);
+  if (!pairs.length) { $('look').innerHTML = ''; return; }
+  const isM = pr => S.merges.some(([a, b]) => (a === pr.a && b === pr.b) || (a === pr.b && b === pr.a));
+  $('look').innerHTML = `<details open style="background:var(--bg)"><summary>Check these names: same character or not? (${pairs.length})</summary>
+    <p class="mini">These names look alike and some players use both in different teams. Tick the ones that are the <b>same</b> Nikke, so the planner won't give that character to one person twice. Names that appear together in one team are probably different characters.</p>
+    <div class="scroll"><table><thead><tr><th>Same?</th><th>Name</th><th>Name</th><th>Players who have both</th></tr></thead><tbody>${pairs.map((pr, i) => `<tr>
+      <td><input type="checkbox" data-k="${i}" ${isM(pr) ? 'checked' : ''} style="min-height:auto;width:22px;height:22px" aria-label="${esc(pr.a)} and ${esc(pr.b)} are the same"></td>
+      <td><b>${esc(pr.a)}</b></td><td><b>${esc(pr.b)}</b></td>
+      <td class="mini">${esc(pr.both.join(', '))}${pr.together.length ? `<br><span class="warn">Together in one team for ${esc(pr.together.join(', '))}, so probably different</span>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
+  $('look').querySelectorAll('input[data-k]').forEach(cb => cb.onchange = () => {
+    const pr = pairs[+cb.dataset.k];
+    S.merges = S.merges.filter(([a, b]) => !((a === pr.a && b === pr.b) || (a === pr.b && b === pr.a)));
+    if (cb.checked) S.merges.push([pr.a, pr.b]);
+    store.set('merges', S.merges);
+    const open = true; ingest();
+  });
+}
 function renderUnits() {
   const map = new Map();
   (S.parsed?.players || []).forEach(p => p.teams.forEach(t => t.units.forEach((u, i) => { if (!map.has(u)) map.set(u, new Set()); (t.raw || []).forEach(r => { if (canonUnit(r, aliasMap()) === u) map.get(u).add(r.trim()); }); })));
