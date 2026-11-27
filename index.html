@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Union Raid Planner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a union officer's ops board — terse, numeric, confident.
+   IDEA: the raid briefing sheet: five boss columns, hits stacked until each bar hits zero.
+   PICTURE: per-boss HP bars filling with planned hits, finisher marked; the plan itself is the picture.
+   COLOUR and TYPE: white paper / near-black night; element colours (iron, electric, fire, wind, water) carry meaning; Chakra Petch for numbers + headings, Inter for text.
+   LAYOUT: load bar → setup → roster → plan options → boss board + timeline. Stacks under 600px. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0e1013);--panel:light-dark(#f3f4f6,#171a1f);--line:light-dark(#d9dce1,#2a2f37);
+--ink:light-dark(#111318,#eef0f3);--mute:light-dark(#5d6470,#9aa3af);--accent:light-dark(#d81b4f,#ff5c86);
+--iron:#d9930c;--elec:#9a55ea;--fire:#e2412c;--wind:#1fa463;--water:#2b7fe0;--ok:light-dark(#11804a,#3ecf86);--bad:light-dark(#c62828,#ff6b6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num,.chakra{font-family:"Chakra Petch",Inter,sans-serif}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0}
+h2{font-size:22px;margin:0 0 12px}
+h3{font-size:17px;margin:0}
+.band{padding:clamp(18px,3vw,36px) max(4vw,14px)}
+.top{background:var(--ink);color:var(--bg);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+.top p{margin:4px 0 0;color:light-dark(#c9ccd2,#4a505a);max-width:60ch}
+.wrap{max-width:1240px;margin:0 auto}
+section{border-top:1px solid var(--line)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+input,select,textarea,button{font:inherit;font-size:16px;color:var(--ink)}
+input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 10px;min-height:44px}
+textarea{width:100%;min-height:180px;font:13px/1.5 ui-monospace,Menlo,monospace}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+button.go{background:var(--accent);border-color:var(--accent);color:#fff;font-size:17px;padding:0 26px}
+button:disabled{opacity:.5;cursor:wait}
+.grow{flex:1 1 320px}
+.status{font-size:14px;color:var(--mute);margin-top:10px}
+.status b{color:var(--ink)}
+.warn{color:var(--bad)}
+details{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-top:12px;background:var(--panel)}
+summary{cursor:pointer;font-weight:600}
+table{border-collapse:collapse;width:100%}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:12px;color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.hpgrid input{width:100%;min-width:110px;text-align:right}
+.el{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}
+.el i{width:10px;height:10px;border-radius:2px;display:inline-block;background:var(--c)}
+.hours{display:grid;grid-template-columns:repeat(24,1fr);gap:1px;min-width:240px}
+.hours span{height:22px;background:var(--line);border-radius:2px;cursor:pointer}
+.hours span.on{background:var(--wind)}
+.hours span.unk{background:repeating-linear-gradient(45deg,var(--line),var(--line) 3px,transparent 3px,transparent 6px)}
+.mini{font-size:12px;color:var(--mute)}
+.roster input.hits{width:64px;text-align:center}
+.roster input.used{width:100%;min-width:140px}
+.roster select{max-width:150px}
+.teams{font-size:13px;margin:4px 0 0;padding:0;list-style:none}
+.teams li{padding:2px 0}
+.pill{display:inline-block;padding:1px 7px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:12px;margin:1px 2px 1px 0}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:18px}
+.opt{text-align:left;background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:10px;padding:12px 14px;min-height:auto;font-weight:400}
+.opt.sel{border-color:var(--accent)}
+.opt .t{font-family:"Chakra Petch";font-size:18px;font-weight:700}
+.opt .k{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:13px;color:var(--mute)}
+.opt .k b{color:var(--ink);font-family:"Chakra Petch";font-size:16px}
+.level{margin:22px 0 8px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.level .tag{font-family:"Chakra Petch";font-weight:700;font-size:20px}
+.board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.boss{border:1px solid var(--line);border-top:4px solid var(--c);border-radius:8px;padding:10px;background:var(--bg)}
+.bar{height:12px;background:var(--panel);border-radius:3px;overflow:hidden;margin:6px 0;position:relative}
+.bar b{display:block;height:100%;background:var(--c)}
+.boss ol{margin:6px 0 0;padding:0;list-style:none;font-size:13px}
+.boss li{display:grid;grid-template-columns:auto 1fr auto;gap:6px;padding:4px 0;border-top:1px dashed var(--line)}
+.boss li .who{font-weight:600}
+.boss li .tm{font-family:"Chakra Petch";color:var(--mute)}
+.boss li.fin .who::after{content:" · finisher";color:var(--accent);font-weight:600}
+.boss .units{grid-column:2/4;color:var(--mute);font-size:12px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin-top:24px}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;font-size:13px;max-height:520px}
+.empty{padding:28px;border:1px dashed var(--line);border-radius:10px;color:var(--mute);text-align:center}
+@media(max-width:900px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:1fr}}
+@media(max-width:600px){.board{grid-template-columns:1fr}table{font-size:13px}.hours{min-width:180px}}
+@media(prefers-reduced-motion:no-preference){.bar b{transition:width .5s ease}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap" style="width:100%;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between">
+  <div><h1>Union Raid Planner</h1><p>Load your guild's mocks and availability, and get hit plans that clear each level with as little overkill as possible. Characters are never reused within one person's hits.</p></div>
+</div></header>
+
+<section class="band"><div class="wrap">
+  <h2>1 · Load data</h2>
+  <div class="row">
+    <label class="grow">Google Sheet link (shared as "anyone with the link")<input id="url" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
+    <button id="btnTabs">Load sheet</button>
+    <label>or upload .xlsx / .csv<input id="file" type="file" accept=".xlsx,.xls,.csv"></label>
+  </div>
+  <div class="row" id="tabRow" style="margin-top:10px;display:none">
+    <label>Mocks tab<select id="tabMocks"></select></label>
+    <label>Availability tab<select id="tabAvail"></select></label>
+    <button class="ghost" id="btnReload">Reload tabs</button>
+  </div>
+  <div class="status" id="status">No data loaded yet.</div>
+  <details id="warnBox" style="display:none"><summary>Data warnings</summary><ul id="warnList" class="mini"></ul></details>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>2 · Raid setup</h2>
+  <div class="scroll hpgrid"><table id="hpTable"></table></div>
+  <p class="mini">Boss HP is read from the "Calculations Level N → Boss HP" blocks when present. Leave a level blank if you don't know it yet: damage there then just counts as progress.</p>
+  <div class="row" style="margin-top:12px">
+    <label>Current level<select id="curLevel"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+    <label>Plan starts at (game hour)<input id="startHour" type="number" min="0" max="23" style="width:110px"></label>
+    <label>Game time = UTC +<input id="utcOff" type="number" value="4" style="width:80px"></label>
+    <button class="ghost" id="btnNow">Now</button>
+    <label>Hours left in raid day<input id="horizon" type="number" min="1" max="24" value="24" style="width:110px"></label>
+    <label>Safety margin %<input id="margin" type="number" step="0.1" min="0" max="10" value="0.7" style="width:100px"></label>
+    <label>Overkill target per boss (B)<input id="okT" type="number" step="0.1" min="0" value="2" style="width:100px"></label>
+    <label>Overkill hard limit (B)<input id="okH" type="number" step="0.1" min="0" value="3" style="width:100px"></label>
+    <label>Blank availability means<select id="blankAvail"><option value="any">available any time</option><option value="skip">not playing</option></select></label>
+  </div>
+  <p class="mini">Margin: each hit may land up to this much under its mock (0.7% of 32.5B ≈ 0.23B). A boss only counts as dead if it still dies when the hits on it come in low. Since hits don't all miss together, the buffer grows with the square root of the number of hits, so overkill can stay near 2B even on 350B bosses. The planner avoids going over the target and only passes the hard limit when there's no other way to clear. Remaining HP row above is for re-planning mid-raid. Leave it blank for full HP, or type 0 for a boss that's already dead.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>3 · Roster</h2>
+  <div id="roster"><div class="empty">Load a sheet to see players, their teams and hours.</div></div>
+  <details><summary>Character name linking (aliases)</summary>
+    <p class="mini">Each line: <code>Canonical name = spelling, spelling, …</code>. Spellings ignore case, spaces and dots. Two teams of the same person that share any linked character can't both be used.</p>
+    <textarea id="aliases"></textarea>
+    <div class="row" style="margin-top:8px"><button class="ghost" id="btnAliases">Apply aliases</button><button class="ghost" id="btnAliasReset">Reset to defaults</button></div>
+    <div id="unitList" class="mini" style="margin-top:10px"></div>
+  </details>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <div class="row" style="justify-content:space-between"><h2 style="margin:0">4 · Plans</h2><div class="row"><label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="deep" style="min-height:auto;width:20px;height:20px"> Search harder (slower)</label><button class="go" id="btnPlan">Make plans</button></div></div>
+  <div class="status" id="planStatus"></div>
+  <div id="plans" style="margin-top:14px"></div>
+</div></section>
+
+<script id="core">
+/* ===== Union Raid planner core: parsing + optimizer (no DOM) ===== */
+const ELEMENTS = ['Iron', 'Electric', 'Fire', 'Wind', 'Water'];
+const MAX_LEVEL = 4;
+
+function normEl(s) {
+  s = String(s || '').trim().toLowerCase();
+  if (!s) return -1;
+  if (s.startsWith('iron')) return 0;
+  if (s.startsWith('elec')) return 1;
+  if (s.startsWith('fire')) return 2;
+  if (s.startsWith('wind')) return 3;
+  if (s.startsWith('water')) return 4;
+  return -1;
+}
+
+/* "38,487,032,246" | "50.819.376.329" | "48 000 000 000" | "47.2b" -> number (NaN if not a damage value) */
+function parseDmg(v) {
+  if (typeof v === 'number') return v;
+  let s = String(v || '').trim().toLowerCase();
+  if (!s) return NaN;
+  const b = s.match(/^(\d+(?:[.,]\d+)?)\s*b$/);
+  if (b) return parseFloat(b[1].replace(',', '.')) * 1e9;
+  if (!/^-?[\d.,\s ]+$/.test(s)) return NaN;
+  const neg = s.startsWith('-');
+  const digits = s.replace(/[^\d]/g, '');
+  if (!digits) return NaN;
+  const n = Number(digits);
+  return neg ? -n : n;
+}
+
+function parseCSV(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+    else if (c !== '\r') cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+/* ---------- unit aliases ---------- */
+const DEFAULT_ALIASES = `Anis: Star = anis, staranis, anisstar, anis.s, anis:star, anis star
+Summer Anis = sanis, s.anis, aniss, summeranis, sparklinganis
+Rapi: Red Hood = rrh, rhh, rapiredhood, rrapi, rapipi, redhood
+Rapi = rapi
+Summer Cinderella = scindy, s.cindy, sindy, summercindy, summercinderella, scinderella, xcindy, scinde
+Cinderella = cindy, cinderella, cinde
+Ade: Agent Bunny = bade, b.ade, ade, bunnyade
+Privaty = privaty, priv, prv, prvty
+Elegg = elegg, egg
+Summer Elegg = selegg, s.elegg, summerelegg
+Snow White: Heavy Arms = swha, shwa, swsh, sw, snow, snowwhite, snowwh, snowwhiteheavyarms
+Neon = neon, neoneon, nneon, neoin
+Maiden: Ice Rose = maiden, xmaiden, x.maiden, wintermaiden
+Mast: Romantic Maid = mast, mmast, m.mast, maidmast, xmast
+Summer Helm = shelm, summerhelm
+Siren = siren, lm, mermaid, littlemermaid
+Nayuta = nayuta, natuya
+Scarlet: Black Shadow = sbs, scarletblackshadow, scarletbs, blackscar, blackshadow, scarlet
+Liberalio = lib, liberalio, libby, ribby
+Brid = brid, xbrid, x.brid, winterbrid
+Diesel = diesel, xdiesel, x.diesel, winterdiesel
+Mihara = mihara, overspecmihara, miharabond, miharabondingchain
+Arcana = arcana, arcanafm, studentarcana, jkarcana, jk.arcana
+Dorothy = doro, dorothy, sdoro, s:doro, sdorothy, s.dorothy, summerdorothy
+Soline = soline, wintersoline
+Modernia = mod2.0, mod20, modernia`;
+
+const squash = s => String(s).toLowerCase().replace(/[^a-z0-9぀-ヿ一-鿿]/g, '');
+
+function buildAliasMap(text) {
+  const map = new Map();
+  for (const line of String(text || '').split('\n')) {
+    const m = line.split('=');
+    if (m.length < 2) continue;
+    const canon = m[0].trim();
+    if (!canon) continue;
+    map.set(squash(canon), canon);
+    for (const a of m.slice(1).join('=').split(',')) { const k = squash(a); if (k) map.set(k, canon); }
+  }
+  return map;
+}
+function canonUnit(raw, aliasMap) {
+  const t = String(raw || '').trim();
+  if (!t) return '';
+  const k = squash(t);
+  if (!k) return '';
+  if (aliasMap.has(k)) return aliasMap.get(k);
+  return t.replace(/\s+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+/* ---------- mocks sheet parser ----------
+ grid: 2D array of strings. Finds "Player | Element | Team 1 ... Mock 1 ..." header. */
+function parseMocks(grid, aliasMap) {
+  const warnings = [];
+  const low = r => (grid[r] || []).map(c => String(c || '').trim().toLowerCase());
+  let hr = -1, pc = -1, ec = -1, mockCols = [];
+  for (let r = 0; r < Math.min(grid.length, 200); r++) {
+    const row = low(r);
+    const p = row.indexOf('player'), e = row.indexOf('element');
+    if (p >= 0 && e >= 0 && row.some(c => /^mock\s*\d+$/.test(c) || /^team\s*\d+$/.test(c))) {
+      hr = r; pc = p; ec = e;
+      // mock columns: labelled "Mock N", or inferred as 6th column of each "Team N" block
+      const teamStarts = row.map((c, i) => /^team\s*\d+$/.test(c) ? i : -1).filter(i => i > e);
+      mockCols = teamStarts.map(i => i + 5);
+      row.forEach((c, i) => { if (/^mock\s*\d+$/.test(c) && !mockCols.includes(i)) mockCols.push(i); });
+      mockCols.sort((a, b) => a - b);
+      break;
+    }
+  }
+  if (hr < 0) return { players: [], hp: {}, warnings: ['Could not find a header row with "Player", "Element" and "Team 1 / Mock 1".'] };
+
+  const players = new Map();
+  let blank = 0;
+  for (let r = hr + 1; r < grid.length; r++) {
+    const row = grid[r] || [];
+    const name = String(row[pc] || '').trim();
+    const el = normEl(row[ec]);
+    if (!name || el < 0) { if (++blank > 6 && players.size) break; continue; }
+    blank = 0;
+    if (!players.has(name)) players.set(name, { name, teams: [] });
+    const P = players.get(name);
+    let prev = ec;
+    mockCols.forEach((mc, ti) => {
+      const unitsRaw = [];
+      for (let c = Math.max(prev + 1, mc - 5); c < mc; c++) { const u = String(row[c] || '').trim(); if (u) unitsRaw.push(u); }
+      prev = mc;
+      const dmgRaw = String(row[mc] || '').trim();
+      if (!unitsRaw.length && !dmgRaw) return;
+      const dmg = parseDmg(dmgRaw);
+      if (!unitsRaw.length) return;
+      if (!(dmg > 1e8)) { warnings.push(`${name} · ${ELEMENTS[el]} team ${ti + 1}: no usable mock number ("${dmgRaw || 'empty'}") — skipped`); return; }
+      const units = [...new Set(unitsRaw.map(u => canonUnit(u, aliasMap)))];
+      if (units.length < unitsRaw.length) warnings.push(`${name} · ${ELEMENTS[el]} team ${ti + 1}: the same unit appears twice after alias matching (${unitsRaw.join(', ')})`);
+      P.teams.push({ el, dmg, units, raw: unitsRaw });
+    });
+  }
+
+  // boss HP blocks: "Boss HP" cell, with "Element Weakness" row above and "Calculations Level N" above that
+  const hp = {};
+  for (let r = 0; r < grid.length; r++) {
+    const row = low(r);
+    row.forEach((c, ci) => {
+      if (c !== 'boss hp') return;
+      let level = 0, wr = -1;
+      for (let k = r - 1; k >= Math.max(0, r - 8); k--) {
+        const rk = low(k);
+        if (wr < 0 && rk.includes('element weakness')) wr = k;
+        const lv = rk.map(x => x.match(/level\s*(\d)/)).find(Boolean);
+        if (lv) { level = +lv[1]; break; }
+      }
+      if (!level || wr < 0) return;
+      const wrow = low(wr);
+      hp[level] = hp[level] || [NaN, NaN, NaN, NaN, NaN];
+      for (let c2 = ci + 1; c2 < Math.min(row.length, ci + 12); c2++) {
+        const e = normEl(wrow[c2]);
+        const v = parseDmg(grid[r][c2]);
+        if (e >= 0 && v > 0) hp[level][e] = v;
+      }
+    });
+  }
+  return { players: [...players.values()], hp, warnings };
+}
+
+/* ---------- availability ----------
+ cells: 2D array of {t: text, c: '#rrggbb' or ''}. Header row has 0..23 hours. */
+function isGreen(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return false;
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return g > 70 && g > r + 25 && g > b + 25;
+}
+function parseAvailability(cells) {
+  let hr = -1, cols = [];
+  for (let r = 0; r < Math.min(cells.length, 40) && hr < 0; r++) {
+    const row = cells[r] || [];
+    for (let c = 0; c < row.length; c++) {
+      if (String(row[c].t).trim() === '0') {
+        let ok = true;
+        for (let h = 1; h < 24; h++) if (String((row[c + h] || {}).t).trim() !== String(h)) { ok = false; break; }
+        if (ok) { hr = r; cols = Array.from({ length: 24 }, (_, h) => c + h); break; }
+      }
+    }
+  }
+  if (hr < 0) return [];
+  const nameCol = Math.max(0, cols[0] - 1);
+  const out = [];
+  let blank = 0;
+  for (let r = hr + 1; r < cells.length; r++) {
+    const row = cells[r] || [];
+    const name = String((row[nameCol] || {}).t || '').trim();
+    if (!name || name.length > 30) { if (++blank > 3 && out.length) break; continue; }
+    blank = 0;
+    const hours = cols.map(c => {
+      const cell = row[c] || {};
+      const t = String(cell.t || '').trim().toLowerCase();
+      return isGreen(cell.c) || ['x', '1', 'y', 'yes', 'o', '✓', '✔', 'v'].includes(t) ? 1 : 0;
+    });
+    out.push({ name, hours, known: hours.some(Boolean) });
+  }
+  return out;
+}
+
+/* ---------- name matching ---------- */
+function lev(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function nameScore(a, b) {
+  const parts = s => String(s).split(/[\/,|&]/).map(squash).filter(x => x.length >= 2).concat([squash(s)]);
+  let best = 0;
+  for (const x of parts(a)) for (const y of parts(b)) {
+    if (!x || !y) continue;
+    if (x === y) best = Math.max(best, 100);
+    else if (x.length >= 3 && y.length >= 3 && (x.startsWith(y) || y.startsWith(x))) best = Math.max(best, 80);
+    else if (x.length >= 4 && y.length >= 4 && (x.includes(y) || y.includes(x))) best = Math.max(best, 70);
+    else { const L = lev(x, y); if (L <= 2 && Math.min(x.length, y.length) >= 4) best = Math.max(best, 60 - L * 10); }
+  }
+  return best;
+}
+/* returns map mockName -> availName ('' if none) */
+function matchNames(mockNames, availNames) {
+  const pairs = [];
+  for (const m of mockNames) for (const a of availNames) { const s = nameScore(m, a); if (s >= 40) pairs.push([s, m, a]); }
+  pairs.sort((x, y) => y[0] - x[0]);
+  const res = {}, used = new Set();
+  for (const [, m, a] of pairs) if (!(m in res) && !used.has(a)) { res[m] = a; used.add(a); }
+  for (const m of mockNames) if (!(m in res)) res[m] = '';
+  return res;
+}
+
+/* ---------- optimizer ----------
+ problem = {
+   hp: [[5]...] index 0 = level 1 (Infinity allowed),
+   startLevel: 0-based, startRemaining: [5] remaining HP at start level,
+   players: [{name, hits, teams:[{el,dmg,units}], avail: 24-length 0/1 array already rotated so index 0 = start hour, or null = any time, banned: Set of units already used}],
+   margin: 0.007, horizon: 24, timeWeight: dmg per hour, iters
+ } */
+function buildLoadouts(P) {
+  const teams = P.teams.map((t, i) => ({ ...t, i })).filter(t => !t.units.some(u => P.banned && P.banned.has(u)));
+  const res = [];
+  const k = Math.max(0, P.hits | 0);
+  function dfs(start, chosen, used) {
+    if (chosen.length) res.push(chosen.slice());
+    if (chosen.length === k || res.length > 4000) return;
+    for (let j = start; j < teams.length; j++) {
+      const t = teams[j];
+      if (t.units.some(u => used.has(u))) continue;
+      t.units.forEach(u => used.add(u)); chosen.push(t.i);
+      dfs(j + 1, chosen, used);
+      chosen.pop(); t.units.forEach(u => used.delete(u));
+    }
+  }
+  dfs(0, [], new Set());
+  const maxLen = res.reduce((m, l) => Math.max(m, l.length), 0);
+  return res.filter(l => l.length >= maxLen - 1).sort((a, b) => b.length - a.length);
+}
+
+function makeRng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+
+function optimize(problem, opts = {}) {
+  const H = problem.horizon || 24;
+  const S = problem.startLevel || 0;
+  const NL = problem.hp.length;
+  const margin = problem.margin || 0;
+  const tw = opts.timeWeight || 0;
+  const rnd = makeRng(opts.seed || 12345);
+  const Ps = problem.players.filter(p => p.hits > 0 && p.teams.length);
+  const LO = Ps.map(buildLoadouts);
+  const next = Ps.map(p => {
+    const a = new Array(H + 1).fill(Infinity);
+    for (let h = H - 1; h >= 0; h--) a[h] = (!p.avail || p.avail[h % 24]) ? h : a[h + 1];
+    return a;
+  });
+  const active = Ps.map((p, i) => LO[i].length > 0);
+  const levelsAhead = Math.max(1, NL - S);
+
+  // state
+  const lo = Ps.map((p, i) => active[i] ? 0 : -1);
+  const lv = Ps.map(p => new Array(p.hits).fill(S));
+  // initial: best total damage loadout
+  Ps.forEach((p, i) => {
+    if (!active[i]) return;
+    let best = 0, bv = -1;
+    LO[i].forEach((l, j) => { const v = l.reduce((s, t) => s + p.teams[t].dmg, 0); if (v > bv) { bv = v; best = j; } });
+    lo[i] = best;
+  });
+
+  const phase = { bonus: 3e11, pen: 0 };
+  const sumLow = new Float64Array(5), sumExp = new Float64Array(5), sumVar = new Float64Array(5);
+  const okT = problem.okTarget ?? 2e9, okH = problem.okHard ?? 3e9;
+  function evaluate(detail) {
+    let T = 0, credit = 0, overkill = 0, okPen = 0, clearSum = 0, finish = 0, cleared = 0, stopped = false;
+    const out = detail ? { levels: [], wasted: [] } : null;
+    for (let k = S; k < NL; k++) {
+      sumLow.fill(0); sumExp.fill(0); sumVar.fill(0);
+      let maxT = T, any = false;
+      const hitsHere = detail ? [] : null;
+      for (let i = 0; i < Ps.length; i++) {
+        if (lo[i] < 0) continue;
+        const L = LO[i][lo[i]], p = Ps[i];
+        for (let h = 0; h < L.length; h++) {
+          if (lv[i][h] !== k) continue;
+          const tm = next[i][T];
+          const team = p.teams[L[h]];
+          if (stopped || tm === Infinity) { if (detail) out.wasted.push({ p: i, team: L[h], level: k, why: stopped ? 'level not reached' : 'player not available after level opens' }); continue; }
+          sumExp[team.el] += team.dmg;
+          sumVar[team.el] += (team.dmg * margin) ** 2;
+          if (tm > maxT) maxT = tm;
+          any = true;
+          if (detail) hitsHere.push({ p: i, team: L[h], el: team.el, dmg: team.dmg, t: tm });
+        }
+      }
+      if (stopped) continue;
+      const rem = k === S ? problem.startRemaining : problem.hp[k];
+      for (let e = 0; e < 5; e++) sumLow[e] = sumExp[e] - Math.sqrt(sumVar[e]);
+      let all = true;
+      for (let e = 0; e < 5; e++) if (rem[e] > 0 && !(sumLow[e] >= rem[e])) { all = false; break; }
+      if (all && rem.every(x => isFinite(x))) {
+        for (let e = 0; e < 5; e++) { credit += Math.max(0, rem[e]); if (rem[e] > 0) { const o = Math.max(0, sumExp[e] - rem[e]); overkill += o; okPen += 20 * Math.max(0, o - okT) + 100 * Math.max(0, o - okH); } }
+        cleared++; clearSum += maxT;
+        if (detail) out.levels.push({ level: k, rem: rem.slice(), sumExp: [...sumExp], sumLow: [...sumLow], hits: hitsHere, cleared: true, opens: T, done: maxT });
+        T = maxT; finish = maxT;
+      } else {
+        for (let e = 0; e < 5; e++) { credit += Math.min(sumExp[e], Math.max(0, rem[e])); if (rem[e] > 0 && isFinite(rem[e]) && sumLow[e] >= rem[e]) { const o = sumExp[e] - rem[e]; overkill += o; okPen += 20 * Math.max(0, o - okT) + 100 * Math.max(0, o - okH); } }
+        if (rem.every(x => isFinite(x))) clearSum += H * (NL - k);
+        if (any && !cleared) finish = Math.max(finish, maxT);
+        if (detail) out.levels.push({ level: k, rem: rem.slice(), sumExp: [...sumExp], sumLow: [...sumLow], hits: hitsHere, cleared: false, opens: T, done: maxT });
+        stopped = true;
+      }
+    }
+    const score = cleared * phase.bonus + credit - (problem.okWeight ?? 0.3) * overkill - phase.pen * okPen - tw * clearSum;
+    if (detail) Object.assign(out, { score, credit, overkill, okPen, clearSum, finish, cleared });
+    return detail ? out : score;
+  }
+
+  let cur = evaluate(false);
+  const snapshot = () => ({ lo: lo.slice(), lv: lv.map(a => a.slice()) });
+  let best = cur, bestState = snapshot();
+  const iters = opts.iters || 120000;
+  const T0 = opts.T0 || 4e10, T1 = 2e7;
+  const idx = Ps.map((p, i) => i).filter(i => active[i]);
+  if (!idx.length) return { error: 'No player has a usable team.' };
+  const maxLv = Math.min(NL - 1, S + levelsAhead);
+
+  // per-element re-packing: pick the subset of hits that kills each boss with the least excess (subset-sum DP)
+  function repack(e, order, force) {
+    const items = [];
+    for (const i of idx) { const L = LO[i][lo[i]]; for (let h = 0; h < L.length; h++) if (Ps[i].teams[L[h]].el === e) items.push({ i, h, low: Ps[i].teams[L[h]].dmg }); }
+    if (!items.length) return false;
+    if (order) items.sort(order);
+    const unit = 2e7;
+    let pool = items.slice();
+    const assign = new Map();
+    for (let k = S; k <= maxLv; k++) {
+      const rem = k === S ? problem.startRemaining[e] : problem.hp[k][e];
+      if (!isFinite(rem)) { pool.forEach(x => assign.set(x, k)); pool = []; break; }
+      if (rem <= 0) continue;
+      const t = Math.ceil((rem + margin * 35e9 * Math.sqrt(Math.max(1, rem / 35e9))) / unit);
+      const vals = pool.map(x => Math.floor(x.low / unit));
+      const cap = t + Math.max(0, ...vals);
+      const par = new Int32Array(cap + 1).fill(-1), from = new Int32Array(cap + 1).fill(-1);
+      const reach = new Uint8Array(cap + 1); reach[0] = 1;
+      vals.forEach((v, n) => { for (let x = cap; x >= v; x--) if (!reach[x] && reach[x - v]) { reach[x] = 1; par[x] = n; from[x] = x - v; } });
+      let sum = -1; for (let x = t; x <= cap; x++) if (reach[x]) { sum = x; break; }
+      if (sum < 0) { pool.forEach(x => assign.set(x, k)); pool = []; break; }
+      const chosen = new Set(); for (let x = sum; x > 0; x = from[x]) chosen.add(par[x]);
+      pool.forEach((x, n) => { if (chosen.has(n)) assign.set(x, k); });
+      pool = pool.filter((x, n) => !chosen.has(n));
+    }
+    pool.forEach(x => assign.set(x, maxLv));
+    const old = idx.map(i => lv[i].slice());
+    for (const [x, k] of assign) lv[x.i][x.h] = k;
+    const s = evaluate(false);
+    if (force || s > cur + 1) { cur = s; return true; }
+    idx.forEach((i, n) => lv[i] = old[n]);
+    return false;
+  }
+  // time-aware construction: for each level, find a time by which the available hits can kill all 5 bosses with least excess
+  function pick(items, rem) {
+    if (!(rem > 0)) return { set: [], excess: 0 };
+    const unit = 2e7, t = Math.ceil((rem + margin * 35e9 * Math.sqrt(Math.max(1, rem / 35e9))) / unit);
+    const vals = items.map(x => Math.floor(x.d / unit));
+    const cap = t + Math.max(0, ...vals);
+    const from = new Int32Array(cap + 1).fill(-1), par = new Int32Array(cap + 1).fill(-1), reach = new Uint8Array(cap + 1); reach[0] = 1;
+    vals.forEach((v, n) => { for (let x = cap; x >= v; x--) if (!reach[x] && reach[x - v]) { reach[x] = 1; par[x] = n; from[x] = x - v; } });
+    let sum = -1; for (let x = t; x <= cap; x++) if (reach[x]) { sum = x; break; }
+    if (sum < 0) return null;
+    const set = []; for (let x = sum; x > 0; x = from[x]) set.push(items[par[x]]);
+    return { set, excess: sum * unit - rem };
+  }
+  function construct(slack) {
+    let pool = [];
+    for (const i of idx) { const L = LO[i][lo[i]]; for (let h = 0; h < L.length; h++) pool.push({ i, h, el: Ps[i].teams[L[h]].el, d: Ps[i].teams[L[h]].dmg }); }
+    let T = 0;
+    for (let k = S; k <= maxLv; k++) {
+      const rem = k === S ? problem.startRemaining : problem.hp[k];
+      if (!rem.every(x => isFinite(x))) { pool.forEach(x => lv[x.i][x.h] = k); pool = []; break; }
+      let bestPick = null, firstTau = -1;
+      for (let tau = T; tau < H; tau++) {
+        if (firstTau >= 0 && tau > firstTau + slack) break;
+        const avail = pool.filter(x => next[x.i][T] <= tau);
+        const picks = []; let ex = 0, ok = true;
+        for (let e = 0; e < 5 && ok; e++) { const r = pick(avail.filter(x => x.el === e), rem[e]); if (!r) ok = false; else { picks.push(...r.set); ex += r.excess; } }
+        if (!ok) continue;
+        if (firstTau < 0) firstTau = tau;
+        if (!bestPick || ex < bestPick.ex - 5e8) bestPick = { picks, ex, tau };
+      }
+      if (!bestPick) { pool.forEach(x => lv[x.i][x.h] = Math.min(maxLv, k)); pool = []; break; }
+      const chosen = new Set(bestPick.picks);
+      bestPick.picks.forEach(x => lv[x.i][x.h] = k);
+      T = Math.max(T, ...bestPick.picks.map(x => next[x.i][T]));
+      pool = pool.filter(x => !chosen.has(x));
+    }
+    pool.forEach(x => lv[x.i][x.h] = maxLv);
+  }
+  construct(opts.slack ?? 24);
+  cur = evaluate(false);
+  for (let e = 0; e < 5; e++) for (const o of [null, (a, b) => next[a.i][0] - next[b.i][0], (a, b) => b.low - a.low]) repack(e, o);
+  cur = evaluate(false); best = cur; bestState = snapshot();
+  function anneal(iters, T0) {
+  for (let it = 0; it < iters; it++) {
+    const temp = T0 * Math.pow(T1 / T0, it / iters);
+    const r = rnd();
+    const i = idx[(rnd() * idx.length) | 0];
+    let undo;
+    if (r < 0.45) {
+      const h = (rnd() * lv[i].length) | 0;
+      const old = lv[i][h];
+      let nv = rnd() < 0.6 ? old + (rnd() < 0.5 ? -1 : 1) : S + ((rnd() * (maxLv - S + 1)) | 0);
+      if (nv < S || nv > maxLv || nv === old) continue;
+      lv[i][h] = nv; undo = () => { lv[i][h] = old; };
+    } else if (r < 0.75) {
+      if (LO[i].length < 2) continue;
+      const old = lo[i], oldLv = lv[i].slice();
+      lo[i] = (rnd() * LO[i].length) | 0;
+      if (lo[i] === old) continue;
+      if (rnd() < 0.5) { const h = (rnd() * lv[i].length) | 0; lv[i][h] = Math.min(maxLv, Math.max(S, lv[i][h] + (rnd() < 0.5 ? -1 : 1))); }
+      undo = () => { lo[i] = old; lv[i] = oldLv; };
+    } else {
+      const a = (rnd() * lv[i].length) | 0;
+      const La = LO[i][lo[i]]; if (!La || a >= La.length) continue;
+      const elA = Ps[i].teams[La[a]].el;
+      let j = -1, b = -1;
+      if (rnd() < 0.8) {
+        const cand = [];
+        for (const q of idx) { const Lq = LO[q][lo[q]]; for (let h = 0; h < Lq.length; h++) if (q !== i && Ps[q].teams[Lq[h]].el === elA && lv[q][h] !== lv[i][a]) cand.push(q * 8 + h); }
+        if (!cand.length) continue;
+        const c = cand[(rnd() * cand.length) | 0]; j = c >> 3; b = c & 7;
+      } else { j = idx[(rnd() * idx.length) | 0]; b = (rnd() * lv[j].length) | 0; }
+      if (lv[i][a] === lv[j][b]) continue;
+      const x = lv[i][a]; lv[i][a] = lv[j][b]; lv[j][b] = x;
+      undo = () => { const y = lv[i][a]; lv[i][a] = lv[j][b]; lv[j][b] = y; };
+    }
+    if (it % 4000 === 3999) { const e = (rnd() * 5) | 0; if (repack(e, rnd() < 0.5 ? null : (x, y) => next[x.i][0] - next[y.i][0]) && cur > best) { best = cur; bestState = snapshot(); } }
+    const s = evaluate(false);
+    if (s >= cur || rnd() < Math.exp((s - cur) / temp)) {
+      cur = s;
+      if (s > best) { best = s; bestState = snapshot(); }
+    } else undo();
+  }
+  bestState.lo.forEach((v, i) => lo[i] = v); bestState.lv.forEach((a, i) => lv[i] = a.slice());
+  cur = evaluate(false);
+  }
+  // phase A: find the most levels we can clear; phase B: keep those clears, squeeze overkill per boss
+  anneal(Math.round(iters * 0.5), T0);
+  phase.bonus = 1e13; phase.pen = 1;
+  cur = evaluate(false); best = cur; bestState = snapshot();
+  for (let e = 0; e < 5; e++) for (const o of [null, (a, b) => next[a.i][0] - next[b.i][0], (a, b) => b.low - a.low]) repack(e, o);
+  best = cur; bestState = snapshot();
+  anneal(Math.round(iters * 0.5), 1.5e10);
+  for (let pass = 0, improved = true; improved && pass < 6; pass++) {
+    improved = false;
+    for (const i of idx) {
+      for (let h = 0; h < lv[i].length; h++) for (let nv = S; nv <= maxLv; nv++) {
+        const old = lv[i][h]; if (nv === old) continue;
+        lv[i][h] = nv; const s = evaluate(false);
+        if (s > cur + 1) { cur = s; improved = true; } else lv[i][h] = old;
+      }
+      for (const j2 of idx) {
+        if (j2 <= i) continue;
+        for (let a = 0; a < lv[i].length; a++) for (let b = 0; b < lv[j2].length; b++) {
+          if (lv[i][a] === lv[j2][b]) continue;
+          let x = lv[i][a]; lv[i][a] = lv[j2][b]; lv[j2][b] = x;
+          const s = evaluate(false);
+          if (s > cur + 1) { cur = s; improved = true; } else { x = lv[i][a]; lv[i][a] = lv[j2][b]; lv[j2][b] = x; }
+        }
+      }
+      for (let j = 0; j < LO[i].length; j++) {
+        if (j === lo[i]) continue;
+        const old = lo[i]; lo[i] = j; const s = evaluate(false);
+        if (s > cur + 1) { cur = s; improved = true; } else lo[i] = old;
+      }
+    }
+  }
+  const orders = [null, (a, b) => next[a.i][0] - next[b.i][0], (a, b) => b.low - a.low];
+  for (let pass = 0, improved = true; improved && pass < 4; pass++) {
+    improved = false;
+    for (let e = 0; e < 5; e++) for (const o of orders) if (repack(e, o)) improved = true;
+  }
+  const d = evaluate(true);
+  // unused hits (player has fewer hits in loadout than allowed)
+  const plan = {
+    ...d,
+    players: Ps,
+    loadouts: Ps.map((p, i) => lo[i] >= 0 ? LO[i][lo[i]].map((t, h) => ({ team: t, level: lv[i][h] })) : []),
+    idle: Ps.map((p, i) => ({ p: i, missing: p.hits - (lo[i] >= 0 ? LO[i][lo[i]].length : 0) })).filter(x => x.missing > 0),
+    startLevel: S, horizon: H, timeWeight: tw,
+  };
+  plan.signature = plan.loadouts.map(l => l.map(x => x.team + '@' + x.level).sort().join(',')).join('|');
+  return plan;
+}
+
+if (typeof module !== 'undefined') module.exports = { ELEMENTS, normEl, parseDmg, parseCSV, DEFAULT_ALIASES, buildAliasMap, canonUnit, parseMocks, parseAvailability, matchNames, nameScore, buildLoadouts, optimize, isGreen };
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const EL_VAR = ['--iron', '--elec', '--fire', '--wind', '--water'];
+const elTag = e => `<span class="el" style="--c:var(${EL_VAR[e]})"><i></i>${ELEMENTS[e]}</span>`;
+const B = n => !isFinite(n) ? '—' : (n / 1e9).toFixed(n >= 1e11 ? 1 : 2) + 'B';
+const hh = h => String(((h % 24) + 24) % 24).padStart(2, '0') + ':00';
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('urp_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('urp_' + k, JSON.stringify(v)); } catch {} }
+};
+
+const S = {
+  grid: null, availCells: null, parsed: null, avail: [], hp: store.get('hp', {}),
+  nameMap: store.get('nameMap', {}), ov: store.get('ov', {}), plans: [], sel: 0, sheetId: '', tabs: []
+};
+$('aliases').value = store.get('aliases', DEFAULT_ALIASES);
+$('url').value = store.get('url', '');
+['margin', 'utcOff', 'horizon', 'blankAvail', 'okT', 'okH'].forEach(id => { const v = store.get(id, null); if (v != null) $(id).value = v; $(id).addEventListener('change', () => store.set(id, $(id).value)); });
+
+function setStatus(html) { $('status').innerHTML = html; }
+function gameHourNow() { const off = +$('utcOff').value || 0; return Math.floor(((new Date().getUTCHours() + new Date().getUTCMinutes() / 60 + off) % 24 + 24) % 24); }
+$('startHour').value = gameHourNow();
+$('btnNow').onclick = () => { $('startHour').value = gameHourNow(); };
+
+/* ---------- loading: Google Sheets ---------- */
+const sheetId = u => (String(u).match(/\/d\/([a-zA-Z0-9_-]{20,})/) || [])[1] || '';
+const gidOf = u => (String(u).match(/[#&?]gid=(\d+)/) || [])[1] || '';
+const decodeJs = s => s.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(.)/g, '$1');
+async function getText(url) { const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }
+
+async function listTabs(id) {
+  const html = await getText(`https://docs.google.com/spreadsheets/d/${id}/htmlview`);
+  const tabs = [...html.matchAll(/\{name:\s*"((?:[^"\\]|\\.)*)"[^{}]*?gid:\s*"(\d+)"/g)].map(m => ({ name: decodeJs(m[1]), gid: m[2] }));
+  if (!tabs.length) throw new Error('No tabs found — is the sheet shared as "anyone with the link can view"?');
+  return tabs;
+}
+function htmlToCells(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const css = [...doc.querySelectorAll('style')].map(s => s.textContent).join('\n');
+  const bg = {};
+  for (const m of css.matchAll(/\.([\w-]+)\s*\{([^}]*)\}/g)) { const b = m[2].match(/background-color:\s*([^;]+)/); if (b) bg[m[1]] = b[1].trim(); }
+  return [...doc.querySelectorAll('table tr')].map(tr => {
+    const out = [];
+    tr.querySelectorAll('td').forEach(td => {
+      const cls = (td.getAttribute('class') || '').split(/\s+/);
+      const c = cls.map(k => bg[k]).find(Boolean) || td.style.backgroundColor || '';
+      const span = +td.getAttribute('colspan') || 1;
+      for (let i = 0; i < span; i++) out.push({ t: i ? '' : td.textContent.trim(), c: rgbToHex(c) });
+    });
+    return out;
+  });
+}
+function rgbToHex(c) {
+  const m = String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  return m ? '#' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join('') : String(c).toLowerCase();
+}
+
+$('btnTabs').onclick = async () => {
+  const id = sheetId($('url').value);
+  if (!id) { setStatus('<span class="warn">That doesn\'t look like a Google Sheets link.</span>'); return; }
+  store.set('url', $('url').value);
+  S.sheetId = id;
+  setStatus('Reading tabs…');
+  try {
+    S.tabs = await listTabs(id);
+    const opts = S.tabs.map(t => `<option value="${esc(t.gid)}">${esc(t.name)}</option>`).join('');
+    $('tabMocks').innerHTML = opts; $('tabAvail').innerHTML = opts;
+    const urlGid = gidOf($('url').value);
+    const av = S.tabs.find(t => /avail/i.test(t.name)) || S.tabs[0];
+    const saved = store.get('tabs_' + id, null);
+    $('tabAvail').value = saved?.avail || av.gid;
+    $('tabMocks').value = saved?.mocks || (urlGid && urlGid !== av.gid ? urlGid : (S.tabs.find(t => t.gid !== av.gid && !/^old|mocks?$/i.test(t.name)) || S.tabs[0]).gid);
+    $('tabRow').style.display = '';
+    await loadGoogle();
+  } catch (e) { setStatus(`<span class="warn">Couldn't read the sheet: ${esc(e.message)}</span>`); }
+};
+$('btnReload').onclick = () => loadGoogle();
+async function loadGoogle() {
+  const id = S.sheetId, gm = $('tabMocks').value, ga = $('tabAvail').value;
+  store.set('tabs_' + id, { mocks: gm, avail: ga });
+  setStatus('Loading mocks and availability…');
+  try {
+    const [csv, ahtml] = await Promise.all([
+      getText(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gm}`),
+      getText(`https://docs.google.com/spreadsheets/d/${id}/htmlview/sheet?headers=false&gid=${ga}`)
+    ]);
+    S.grid = parseCSV(csv);
+    S.availCells = htmlToCells(ahtml);
+    ingest();
+  } catch (e) { setStatus(`<span class="warn">Loading failed: ${esc(e.message)}</span>`); }
+}
+
+/* ---------- loading: files ---------- */
+let xlsxReady = null;
+function loadXLSX() {
+  if (window.XLSX) return Promise.resolve();
+  return xlsxReady ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = ok; s.onerror = () => no(new Error('Could not load the Excel reader')); document.head.appendChild(s); });
+}
+let book = null;
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    if (/\.csv$/i.test(f.name)) {
+      const grid = parseCSV(await f.text());
+      const cells = grid.map(r => r.map(t => ({ t, c: '' })));
+      if (parseAvailability(cells).length && !parseMocks(grid, aliasMap()).players.length) S.availCells = cells; else S.grid = grid;
+      ingest(); return;
+    }
+    await loadXLSX();
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellStyles: true });
+    book = {};
+    for (const name of wb.SheetNames) {
+      const ws = wb.Sheets[name];
+      const grid = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+      const cells = grid.map(r => r.map(t => ({ t: String(t), c: '' })));
+      for (const addr in ws) {
+        if (addr[0] === '!') continue;
+        const rc = XLSX.utils.decode_cell(addr), rgb = ws[addr].s?.fgColor?.rgb;
+        if (rgb) { (cells[rc.r] ||= [])[rc.c] ||= { t: '', c: '' }; cells[rc.r][rc.c].c = '#' + String(rgb).slice(-6).toLowerCase(); }
+      }
+      for (let r = 0; r < cells.length; r++) { cells[r] ||= []; for (let c = 0; c < cells[r].length; c++) cells[r][c] ||= { t: '', c: '' }; }
+      book[name] = { grid, cells };
+    }
+    const names = wb.SheetNames;
+    const opts = names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    $('tabMocks').innerHTML = opts; $('tabAvail').innerHTML = opts;
+    $('tabAvail').value = names.find(n => parseAvailability(book[n].cells).length) || names[0];
+    $('tabMocks').value = names.find(n => !/^old/i.test(n) && parseMocks(book[n].grid, aliasMap()).players.length) || names[0];
+    $('tabRow').style.display = '';
+    $('btnReload').onclick = () => { S.grid = book[$('tabMocks').value].grid; S.availCells = book[$('tabAvail').value].cells; ingest(); };
+    $('btnReload').onclick();
+  } catch (err) { setStatus(`<span class="warn">Couldn't read the file: ${esc(err.message)}</span>`); }
+};
+
+/* ---------- parse + roster ---------- */
+const aliasMap = () => buildAliasMap($('aliases').value);
+$('btnAliases').onclick = () => { store.set('aliases', $('aliases').value); ingest(); };
+$('btnAliasReset').onclick = () => { $('aliases').value = DEFAULT_ALIASES; store.set('aliases', DEFAULT_ALIASES); ingest(); };
+
+function ingest() {
+  const warns = [];
+  if (S.grid) {
+    S.parsed = parseMocks(S.grid, aliasMap());
+    warns.push(...S.parsed.warnings);
+    for (const L of [1, 2, 3, 4]) if (S.parsed.hp[L] && !S.hp['lock' + L]) S.hp[L] = S.parsed.hp[L];
+  }
+  S.avail = S.availCells ? parseAvailability(S.availCells) : [];
+  const players = S.parsed?.players || [];
+  const auto = matchNames(players.map(p => p.name), S.avail.map(a => a.name));
+  for (const p of players) if (!(p.name in S.nameMap) || (S.nameMap[p.name] && !S.avail.some(a => a.name === S.nameMap[p.name]))) S.nameMap[p.name] = auto[p.name];
+  store.set('nameMap', S.nameMap);
+  const unmatched = players.filter(p => !S.nameMap[p.name]).map(p => p.name);
+  if (S.avail.length && unmatched.length) warns.push('No availability row matched for: ' + unmatched.join(', ') + ' — pick one in the roster.');
+  const teams = players.reduce((s, p) => s + p.teams.length, 0);
+  setStatus(players.length ? `Loaded <b>${players.length}</b> players, <b>${teams}</b> teams${S.avail.length ? `, <b>${S.avail.length}</b> availability rows` : ', no availability'}. Boss HP found for level${Object.keys(S.parsed.hp).length === 1 ? '' : 's'} <b>${Object.keys(S.parsed.hp).join(', ') || 'none'}</b>.` : '<span class="warn">No mocks found in that tab. It needs a header row with Player, Element, Team 1 … Mock 1 ….</span>');
+  $('warnBox').style.display = warns.length ? '' : 'none';
+  $('warnList').innerHTML = warns.map(w => `<li>${esc(w)}</li>`).join('');
+  renderHP(); renderRoster(); renderUnits();
+}
+
+function renderHP() {
+  const remSaved = store.get('rem', ['', '', '', '', '']);
+  let h = `<thead><tr><th>Level</th>${ELEMENTS.map((e, i) => `<th class="n">${elTag(i)}</th>`).join('')}</tr></thead><tbody>`;
+  for (const L of [1, 2, 3, 4]) h += `<tr><td class="chakra">Level ${L}</td>${ELEMENTS.map((e, i) => `<td><input data-l="${L}" data-e="${i}" class="hp" inputmode="decimal" value="${S.hp[L] && isFinite(S.hp[L][i]) ? Number(S.hp[L][i]).toLocaleString('en-US') : ''}" aria-label="Level ${L} ${e} HP"></td>`).join('')}</tr>`;
+  h += `<tr><td class="chakra">Remaining now</td>${ELEMENTS.map((e, i) => `<td><input data-rem="${i}" class="rem" inputmode="decimal" placeholder="full" value="${esc(remSaved[i])}" aria-label="${e} remaining HP at current level"></td>`).join('')}</tr></tbody>`;
+  $('hpTable').innerHTML = h;
+  $('hpTable').querySelectorAll('input.hp').forEach(inp => inp.onchange = () => {
+    const L = +inp.dataset.l, e = +inp.dataset.e, v = parseDmg(inp.value);
+    S.hp[L] ||= [NaN, NaN, NaN, NaN, NaN]; S.hp[L][e] = v > 0 ? v : NaN; S.hp['lock' + L] = true; store.set('hp', S.hp);
+  });
+  $('hpTable').querySelectorAll('input.rem').forEach(inp => inp.onchange = () => { const r = [...$('hpTable').querySelectorAll('input.rem')].map(x => x.value); store.set('rem', r); });
+}
+
+function ovOf(name) { return S.ov[name] ||= {}; }
+function saveOv() { store.set('ov', S.ov); }
+function hoursFor(p) {
+  const o = S.ov[p.name];
+  if (o?.hours) return { hours: o.hours, known: o.hours.some(Boolean), manual: true };
+  const a = S.avail.find(x => x.name === S.nameMap[p.name]);
+  return a ? { hours: a.hours, known: a.known } : { hours: new Array(24).fill(0), known: false };
+}
+
+function renderRoster() {
+  const players = S.parsed?.players || [];
+  if (!players.length) { $('roster').innerHTML = '<div class="empty">Load a sheet to see players, their teams and hours.</div>'; return; }
+  const availOpts = ['<option value="">— none —</option>', ...S.avail.map(a => `<option value="${esc(a.name)}">${esc(a.name)}</option>`)].join('');
+  const rows = players.map((p, idx) => {
+    const o = S.ov[p.name] || {}, hv = hoursFor(p);
+    const teamList = p.teams.slice().sort((a, b) => a.el - b.el || b.dmg - a.dmg).map(t => `<li>${elTag(t.el)} <span class="num">${B(t.dmg)}</span> · ${t.units.map(u => `<span class="pill">${esc(u)}</span>`).join('')}</li>`).join('');
+    return `<tr data-i="${idx}">
+      <td><input type="checkbox" class="on" ${o.off ? '' : 'checked'} aria-label="Include ${esc(p.name)}"></td>
+      <td><b>${esc(p.name)}</b><details style="margin:4px 0 0;padding:4px 8px"><summary class="mini">${p.teams.length} team${p.teams.length === 1 ? '' : 's'} · ${[...new Set(p.teams.map(t => t.el))].map(e => ELEMENTS[e]).join(', ') || 'none'}</summary><ul class="teams">${teamList || '<li class="mini">No usable teams</li>'}</ul></details></td>
+      <td><input class="hits" type="number" min="0" max="3" value="${o.hits ?? 3}" aria-label="Hits left for ${esc(p.name)}"></td>
+      <td><input class="used" value="${esc(o.used || '')}" placeholder="e.g. Crown, Siren" aria-label="Characters ${esc(p.name)} already used today"></td>
+      <td><select class="amap" aria-label="Availability row for ${esc(p.name)}">${availOpts}</select></td>
+      <td><div class="hours" title="Click an hour to toggle">${hv.hours.map((v, h) => `<span data-h="${h}" class="${v ? 'on' : hv.known ? '' : 'unk'}" title="${hh(h)}"></span>`).join('')}</div>
+        <div class="mini">${hv.manual ? 'edited here · <a href="#" class="resetH">reset</a>' : hv.known ? '' : 'no hours marked'}</div></td></tr>`;
+  }).join('');
+  $('roster').innerHTML = `<div class="scroll"><table class="roster"><thead><tr><th>Use</th><th>Player</th><th>Hits left</th><th>Already used today</th><th>Availability row</th><th>Hours (game time 00–23)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  $('roster').querySelectorAll('tr[data-i]').forEach(tr => {
+    const p = players[+tr.dataset.i];
+    tr.querySelector('.amap').value = S.nameMap[p.name] || '';
+    tr.querySelector('.on').onchange = e => { ovOf(p.name).off = !e.target.checked; saveOv(); };
+    tr.querySelector('.hits').onchange = e => { ovOf(p.name).hits = Math.max(0, Math.min(3, +e.target.value || 0)); saveOv(); };
+    tr.querySelector('.used').onchange = e => { ovOf(p.name).used = e.target.value; saveOv(); };
+    tr.querySelector('.amap').onchange = e => { S.nameMap[p.name] = e.target.value; store.set('nameMap', S.nameMap); if (S.ov[p.name]) delete S.ov[p.name].hours; saveOv(); renderRoster(); };
+    tr.querySelectorAll('.hours span').forEach(sp => sp.onclick = () => {
+      const o = ovOf(p.name); o.hours = (o.hours || hoursFor(p).hours).slice(); o.hours[+sp.dataset.h] ^= 1; saveOv(); renderRoster();
+    });
+    const rs = tr.querySelector('.resetH'); if (rs) rs.onclick = e => { e.preventDefault(); delete S.ov[p.name].hours; saveOv(); renderRoster(); };
+  });
+}
+
+function renderUnits() {
+  const map = new Map();
+  (S.parsed?.players || []).forEach(p => p.teams.forEach(t => t.units.forEach((u, i) => { if (!map.has(u)) map.set(u, new Set()); (t.raw || []).forEach(r => { if (canonUnit(r, aliasMap()) === u) map.get(u).add(r.trim()); }); })));
+  $('unitList').innerHTML = map.size ? '<b>Characters found, and the spellings linked to each:</b><br>' + [...map].sort((a, b) => a[0].localeCompare(b[0])).map(([u, s]) => `<span class="pill"><b>${esc(u)}</b> ← ${esc([...s].join(', '))}</span>`).join(' ') : '';
+}
+
+/* ---------- planning (in a worker so the page stays responsive) ---------- */
+let worker = null;
+function getWorker() {
+  if (worker) return worker;
+  const src = $('core').textContent + `
+  onmessage = e => { const { prob, runs } = e.data; const out = [];
+    const all = [], total = runs.reduce((s, r) => s + r.seeds.length, 0);
+    for (const r of runs) for (const seed of r.seeds) { const p = optimize(prob, { timeWeight: r.tw, iters: r.iters, seed, slack: r.slack }); if (!p.error) all.push(p); postMessage({ progress: all.length / total }); }
+    const ok = prob.okWeight ?? 0.3;
+    for (const r of runs) { let best = null, bv = -Infinity; for (const p of all) { const v = p.cleared * 1e13 + p.credit - ok * p.overkill - p.okPen - r.tw * p.clearSum; if (v > bv) { bv = v; best = p; } } if (best) out.push({ ...best, label: r.label, blurb: r.blurb }); }
+    const val = p => p.cleared * 1e13 + p.credit - ok * p.overkill - p.okPen;
+    const sigs = new Set(out.map(p => p.signature));
+    for (const p of all.slice().sort((a, b) => val(b) - val(a))) { if (sigs.size >= 3) break; if (!sigs.has(p.signature)) { sigs.add(p.signature); out.push({ ...p, label: 'Alternative', blurb: 'Another strong plan with different people on the hits.' }); } }
+    postMessage({ done: out }); };`;
+  worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  return worker;
+}
+
+function buildProblem() {
+  const players = S.parsed?.players || [];
+  const sh = ((+$('startHour').value || 0) % 24 + 24) % 24;
+  const hp = [1, 2, 3, 4].map(L => ELEMENTS.map((_, e) => { const v = S.hp[L]?.[e]; return v > 0 ? v : Infinity; }));
+  for (let L = 1; L < 4; L++) if (hp[L - 1].some(x => !isFinite(x))) hp[L] = hp[L].map(() => Infinity);
+  const startLevel = (+$('curLevel').value || 1) - 1;
+  const remIn = [...$('hpTable').querySelectorAll('input.rem')].map(x => x.value.trim());
+  const startRemaining = hp[startLevel].map((full, e) => { if (remIn[e] === '') return full; const v = parseDmg(remIn[e]); return v >= 0 ? v : full; });
+  const blank = $('blankAvail').value, am = aliasMap(), notes = [];
+  const list = players.map(p => {
+    const o = S.ov[p.name] || {}, hv = hoursFor(p);
+    let hits = o.off ? 0 : (o.hits ?? 3);
+    if (!hv.known) { if (blank === 'skip') hits = 0; else if (hits) notes.push(p.name); }
+    const avail = hv.known ? Array.from({ length: 24 }, (_, h) => hv.hours[(sh + h) % 24]) : null;
+    const banned = new Set(String(o.used || '').split(/[,\/+]/).map(u => canonUnit(u, am)).filter(Boolean));
+    return { name: p.name, hits, teams: p.teams, avail, banned };
+  });
+  return { prob: { hp, startLevel, startRemaining, players: list, margin: (+$('margin').value || 0) / 100, horizon: Math.max(1, Math.min(24, +$('horizon').value || 24)), okTarget: (+$('okT').value || 2) * 1e9, okHard: (+$('okH').value || 3) * 1e9 }, sh, notes };
+}
+
+$('btnPlan').onclick = () => {
+  if (!S.parsed?.players.length) { $('planStatus').innerHTML = '<span class="warn">Load your sheet first.</span>'; return; }
+  const { prob, sh, notes } = buildProblem();
+  if (!isFinite(prob.hp[prob.startLevel][0])) { $('planStatus').innerHTML = '<span class="warn">Enter the boss HP for your current level first.</span>'; return; }
+  const deep = $('deep').checked ? 2 : 1;
+  const runs = [
+    { tw: 0, slack: 24, label: 'Least overkill', blurb: 'Waits for whoever gives the tightest combination. Levels may die a bit later.', seeds: [1, 2, 3, 4, 5, 6].slice(0, 3 * deep + 3), iters: 300000 },
+    { tw: 1e10, slack: 3, label: 'Balanced', blurb: 'Waits a few hours at most for a better combination.', seeds: [11, 12, 13].slice(0, 2 * deep), iters: 300000 },
+    { tw: 4e10, slack: 0, label: 'Fastest', blurb: 'Uses whoever is online soonest. Levels die earliest, with more overkill.', seeds: [21, 22, 23].slice(0, 2 * deep), iters: 300000 },
+  ];
+  $('btnPlan').disabled = true;
+  $('planStatus').innerHTML = 'Planning… 0%';
+  const w = getWorker();
+  w.onmessage = e => {
+    if (e.data.progress != null) { $('planStatus').textContent = `Planning… ${Math.round(e.data.progress * 100)}%`; return; }
+    $('btnPlan').disabled = false;
+    const seen = new Map();
+    for (const p of e.data.done) { if (p.error) continue; const k = p.signature; if (seen.has(k)) seen.get(k).label += ' / ' + p.label; else seen.set(k, p); }
+    S.plans = [...seen.values()]; S.sel = 0; S.sh = sh;
+    $('planStatus').innerHTML = (notes.length ? `<span class="warn">No hours marked for ${esc(notes.join(', '))}. They're assumed free all day.</span> ` : '') + `Plans start at ${hh(sh)} game time.`;
+    renderPlans();
+  };
+  w.onerror = err => { $('btnPlan').disabled = false; $('planStatus').innerHTML = `<span class="warn">Planner error: ${esc(err.message)}</span>`; };
+  w.postMessage({ prob, runs });
+};
+
+function progressText(p) {
+  const last = p.levels[p.levels.length - 1];
+  if (!last) return 'nothing planned';
+  if (last.cleared) return `Level ${last.level + 1} cleared`;
+  const tot = last.rem.reduce((s, x) => s + (isFinite(x) ? Math.max(0, x) : 0), 0);
+  const got = last.rem.reduce((s, x, e) => s + Math.min(last.sumExp[e], isFinite(x) ? Math.max(0, x) : last.sumExp[e]), 0);
+  return tot ? `Level ${last.level + 1}: ${Math.round(got / tot * 100)}% of HP` : `Level ${last.level + 1}: ${B(got)} dealt`;
+}
+function orderHits(L) {
+  const by = [[], [], [], [], []];
+  L.hits.forEach(h => by[h.el].push(h));
+  by.forEach(a => a.sort((x, y) => x.t - y.t || y.dmg - x.dmg));
+  return by;
+}
+
+function renderPlans() {
+  if (!S.plans.length) { $('plans').innerHTML = '<div class="empty">No plan could be made. Check that players have hits and teams.</div>'; return; }
+  const p = S.plans[S.sel], sh = S.sh;
+  const cards = S.plans.map((q, i) => `<button class="opt ${i === S.sel ? 'sel' : ''}" data-i="${i}"><div class="t">${esc(q.label)}</div><div class="mini">${esc(q.blurb)}</div>
+    <div class="k"><span>Cleared <b>${q.cleared}</b></span><span>Overkill <b>${B(q.overkill)}</b></span><span>Worst boss <b>${B(Math.max(0, ...q.levels.flatMap(L => L.rem.map((r, e) => isFinite(r) && r > 0 && L.sumLow[e] >= r ? L.sumExp[e] - r : 0))))}</b></span></div><div class="mini" style="margin-top:4px">${q.levels.filter(L => L.cleared).map(L => `L${L.level + 1} dead by ${hh(sh + L.done)}`).join(' · ')}</div><div class="mini" style="margin-top:4px">${esc(progressText(q))}</div></button>`).join('');
+  let board = '';
+  for (const L of p.levels) {
+    const by = orderHits(L);
+    board += `<div class="level"><span class="tag">Level ${L.level + 1}</span><span class="${L.cleared ? 'ok' : 'mini'}">${L.cleared ? 'cleared' : (L.hits.length ? 'damage only' : 'not reached')}</span><span class="mini">opens ${hh(sh + L.opens)} · last hit ${hh(sh + L.done)}</span></div><div class="board">`;
+    board += ELEMENTS.map((_, e) => {
+      const rem = L.rem[e], hits = by[e], fin = isFinite(rem) && rem > 0 && L.sumLow[e] >= rem;
+      const pct = isFinite(rem) && rem > 0 ? Math.min(100, L.sumExp[e] / rem * 100) : (hits.length ? 100 : 0);
+      const over = L.sumExp[e] - rem;
+      const okT = (+$('okT').value || 2) * 1e9;
+      const status = !isFinite(rem) ? `${B(L.sumExp[e])} dealt` : rem <= 0 ? 'already dead' : fin ? `<span class="${over > okT ? 'bad' : 'ok'}">dies · overkill ${B(over)}</span>` : `<span class="${L.cleared ? '' : 'bad'}">${B(Math.max(0, rem - L.sumExp[e]))} left</span>`;
+      return `<div class="boss" style="--c:var(${EL_VAR[e]})">${elTag(e)}<div class="mini">HP ${B(rem)}</div><div class="bar"><b style="width:${pct}%"></b></div><div class="mini">${status}</div>
+        <ol>${hits.map((h, k) => `<li class="${fin && k === hits.length - 1 ? 'fin' : ''}"><span class="tm">${hh(sh + h.t)}</span><span class="who">${esc(p.players[h.p].name)}</span><span class="num">${B(h.dmg)}</span><span class="units">${esc(p.players[h.p].teams[h.team].units.join(' · '))}</span></li>`).join('')}</ol></div>`;
+    }).join('') + '</div>';
+  }
+  const extra = [];
+  if (p.wasted.length) extra.push(`<p class="mini"><b>Hits not used in this plan:</b> ${p.wasted.map(w => `${esc(p.players[w.p].name)} (${ELEMENTS[p.players[w.p].teams[w.team].el]}, ${esc(w.why)})`).join('; ')}</p>`);
+  if (p.idle.length) extra.push(`<p class="mini"><b>Not enough separate teams:</b> ${p.idle.map(x => `${esc(p.players[x.p].name)} has ${x.missing} hit${x.missing > 1 ? 's' : ''} with no team left that avoids characters they already use`).join('; ')}</p>`);
+  const txt = planText(p, sh), ptxt = playerText(p, sh);
+  $('plans').innerHTML = `<div class="opts">${cards}</div>${board}${extra.join('')}
+    <div class="cols"><div><div class="row" style="justify-content:space-between"><h3>Timeline</h3><button class="ghost" data-copy="t">Copy</button></div><pre id="txtT">${esc(txt)}</pre></div>
+    <div><div class="row" style="justify-content:space-between"><h3>Per player</h3><button class="ghost" data-copy="p">Copy</button></div><pre id="txtP">${esc(ptxt)}</pre></div></div>`;
+  $('plans').querySelectorAll('.opt').forEach(b => b.onclick = () => { S.sel = +b.dataset.i; renderPlans(); });
+  $('plans').querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    const t = b.dataset.copy === 't' ? txt : ptxt;
+    try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch { b.textContent = 'Select the text to copy'; }
+    setTimeout(() => b.textContent = 'Copy', 1800);
+  });
+}
+
+function allHits(p) {
+  const out = [];
+  p.levels.forEach(L => { const by = orderHits(L); by.forEach((hs, e) => hs.forEach((h, k) => out.push({ ...h, level: L.level, fin: L.rem[e] > 0 && isFinite(L.rem[e]) && L.sumLow[e] >= L.rem[e] && k === hs.length - 1 }))); });
+  return out.sort((a, b) => a.t - b.t || a.level - b.level || a.el - b.el || b.dmg - a.dmg);
+}
+function planText(p, sh) {
+  const lines = [`UNION RAID PLAN — ${p.label}`, `Cleared: ${p.cleared} level(s) · overkill ${B(p.overkill)} · ${progressText(p)}`, ''];
+  let lvl = -1;
+  for (const h of allHits(p)) {
+    if (h.level !== lvl) { lvl = h.level; const L = p.levels.find(x => x.level === lvl); lines.push(`— Level ${lvl + 1} (opens ${hh(sh + L.opens)}) —`); }
+    lines.push(`${hh(sh + h.t)}  ${p.players[h.p].name} → ${ELEMENTS[h.el]} · ${B(h.dmg)}${h.fin ? '  [FINISHER, hit last]' : ''}`);
+  }
+  return lines.join('\n');
+}
+function playerText(p, sh) {
+  const by = new Map();
+  for (const h of allHits(p)) { const n = p.players[h.p].name; if (!by.has(n)) by.set(n, []); by.get(n).push(h); }
+  return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([n, hs]) => `${n}\n` + hs.map((h, i) => `  ${i + 1}) L${h.level + 1} ${ELEMENTS[h.el]} at ${hh(sh + h.t)}${h.fin ? ' (finisher — wait for the others)' : ''} · ${B(h.dmg)}\n     ${p.players[h.p].teams[h.team].units.join(' / ')}`).join('\n')).join('\n\n');
+}
+
+renderHP();
+if ($('url').value && sheetId($('url').value)) $('btnTabs').click();
+}
+</script>
+</body>
+</html>
