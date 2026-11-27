@@ -84,6 +84,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ok{color:var(--ok)}.bad{color:var(--bad)}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin-top:24px}
 pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;font-size:13px;max-height:520px}
+.share{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.share h3{margin-bottom:2px}
+.filebtn{flex-direction:row;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:6px;color:var(--ink);font-weight:600;font-size:16px;cursor:pointer}
+.filebtn input{position:absolute;width:1px;height:1px;opacity:0}
+.filebtn:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .empty{padding:28px;border:1px dashed var(--line);border-radius:10px;color:var(--mute);text-align:center}
 @media(max-width:900px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:1fr}}
 @media(max-width:600px){.board{grid-template-columns:1fr}table{font-size:13px}.hours{min-width:180px}}
@@ -144,6 +149,19 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;paddi
 <section class="band"><div class="wrap">
   <div class="row" style="justify-content:space-between"><h2 style="margin:0">4 · Plans</h2><div class="row"><label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="deep" style="min-height:auto;width:20px;height:20px"> Search harder (slower)</label><button class="go" id="btnPlan">Make plans</button></div></div>
   <div class="status" id="planStatus"></div>
+  <div class="share" id="shareBar">
+    <div><h3>Share</h3><p class="mini">Gives someone else exactly your view: the data, your edits and settings, and these plans. They open the file or paste the code on this same page.</p></div>
+    <div class="row">
+      <button class="ghost" id="btnExport">Download plan file</button>
+      <button class="ghost" id="btnCode">Copy share code</button>
+      <label class="filebtn">Open plan file<input id="importFile" type="file" accept=".json,.txt"></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="grow">Or paste a share code<input id="codeIn" placeholder="URP1.…"></label>
+      <button class="ghost" id="btnCodeLoad">Load code</button>
+    </div>
+    <div class="status" id="shareStatus"></div>
+  </div>
   <div id="plans" style="margin-top:14px"></div>
 </div></section>
 
@@ -853,7 +871,7 @@ function ingest() {
     const p4 = S.parsed.hp[4];
     if (p4 && !S.hp.lock4) { const found = p4.map((v, e) => [v, e]).filter(([v]) => v > 0); if (found.length === 1) S.l4 = { el: found[0][1], hp: found[0][0] }; }
   }
-  S.avail = S.availCells ? parseAvailability(S.availCells) : [];
+  if (S.availCells) S.avail = parseAvailability(S.availCells);
   const players = S.parsed?.players || [];
   const auto = matchNames(players.map(p => p.name), S.avail.map(a => a.name));
   for (const p of players) if (!(p.name in S.nameMap) || (S.nameMap[p.name] && !S.avail.some(a => a.name === S.nameMap[p.name]))) S.nameMap[p.name] = auto[p.name];
@@ -1122,6 +1140,99 @@ function playerText(p, sh) {
   for (const h of allHits(p)) { const n = p.players[h.p].name; if (!by.has(n)) by.set(n, []); by.get(n).push(h); }
   return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([n, hs]) => `${n}\n` + hs.map((h, i) => `  ${i + 1}) L${h.level + 1} ${ELEMENTS[h.el]} at ${hh(sh + h.t)}${h.fin ? ' (finisher — wait for the others)' : ''} · ${B(h.dmg)}\n     ${p.players[h.p].teams[h.team].units.join(' / ')}`).join('\n')).join('\n\n');
 }
+
+/* ---------- share: export / import ---------- */
+const FIELDS = ['margin', 'utcOff', 'horizon', 'blankAvail', 'okT', 'okH', 'startHour', 'curLevel', 'deep'];
+const repl = (k, v) => v === Infinity ? '__inf' : v === -Infinity ? '__-inf' : v;
+const reviv = (k, v) => v === '__inf' ? Infinity : v === '__-inf' ? -Infinity : v;
+function trimGrid(g) {
+  if (!g) return null;
+  const out = g.map(r => { const x = r.slice(); while (x.length && String(x[x.length - 1] ?? '') === '') x.pop(); return x; });
+  while (out.length && !out[out.length - 1].length) out.pop();
+  return out;
+}
+function snapshotState() {
+  const P0 = S.plans[0]?.players || [];
+  return {
+    app: 'union-raid-planner', v: 1, savedAt: new Date().toISOString(),
+    url: $('url').value, grid: trimGrid(S.grid), avail: S.avail, hp: S.hp, l4: S.l4, ov: S.ov, nameMap: S.nameMap,
+    aliases: $('aliases').value, merges: S.merges,
+    fields: Object.fromEntries(FIELDS.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])),
+    rem: [...$('hpTable').querySelectorAll('input.rem')].map(x => x.value),
+    sh: S.sh, sel: S.sel,
+    players: P0.map(pl => ({ ...pl, banned: [...(pl.banned || [])] })),
+    plans: S.plans.map(({ players, ...rest }) => rest),
+  };
+}
+function restoreState(o) {
+  if (!o || o.app !== 'union-raid-planner') throw new Error('This is not a Union Raid Planner save.');
+  for (const [id, v] of Object.entries(o.fields || {})) if ($(id)) { if ($(id).type === 'checkbox') $(id).checked = !!v; else $(id).value = v; }
+  $('url').value = o.url || '';
+  $('aliases').value = o.aliases || DEFAULT_ALIASES;
+  S.merges = o.merges || []; S.ov = o.ov || {}; S.nameMap = o.nameMap || {};
+  S.grid = o.grid; S.availCells = null; S.avail = o.avail || [];
+  store.set('rem', o.rem || ['', '', '', '', '']);
+  ingest();
+  S.hp = o.hp || {}; S.l4 = o.l4 || { el: -1, hp: NaN };
+  renderHP();
+  const players = (o.players || []).map(pl => ({ ...pl, banned: new Set(pl.banned || []) }));
+  S.plans = (o.plans || []).map(pl => ({ ...pl, players }));
+  S.sel = Math.min(o.sel || 0, Math.max(0, S.plans.length - 1)); S.sh = o.sh ?? 0;
+  ['aliases2', 'merges', 'ov', 'nameMap', 'hp', 'l4'].forEach(k => store.set(k, { aliases2: $('aliases').value, merges: S.merges, ov: S.ov, nameMap: S.nameMap, hp: S.hp, l4: S.l4 }[k]));
+  FIELDS.forEach(id => store.set(id, $(id).type === 'checkbox' ? $(id).checked : $(id).value));
+  if (S.plans.length) { $('planStatus').innerHTML = `Shared plan from ${esc(new Date(o.savedAt).toLocaleString())}. Plans start at ${hh(S.sh)} game time.`; renderPlans(); }
+  else { $('planStatus').textContent = 'Shared data loaded (no plans were made yet).'; $('plans').innerHTML = ''; }
+  setStatus(`Loaded from a share, saved ${esc(new Date(o.savedAt).toLocaleString())}. ` + $('status').innerHTML);
+  $('plans').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+const toB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const fromB64 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+async function makeCode(obj) {
+  const json = JSON.stringify(obj, repl);
+  if ('CompressionStream' in window) {
+    const buf = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+    return 'URP1.' + toB64(new Uint8Array(buf));
+  }
+  return 'URP0.' + toB64(new TextEncoder().encode(json));
+}
+async function readCode(code) {
+  code = String(code).replace(/\s+/g, '');
+  const m = code.match(/URP([01])\.([A-Za-z0-9_-]+)/);
+  if (!m) throw new Error('That doesn\'t look like a share code (it should start with URP1.).');
+  let bytes = fromB64(m[2]);
+  if (m[1] === '1') bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  return JSON.parse(new TextDecoder().decode(bytes), reviv);
+}
+const shareMsg = (h, bad) => { $('shareStatus').innerHTML = bad ? `<span class="warn">${h}</span>` : h; };
+function needData() { if (!S.grid) { shareMsg('Load a sheet first, then make plans, then share.', true); return true; } return false; }
+$('btnExport').onclick = () => {
+  if (needData()) return;
+  const blob = new Blob([JSON.stringify(snapshotState(), repl)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `union-raid-plan-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  shareMsg('Plan file downloaded. Send it to the other person; they use "Open plan file" on this page.');
+};
+$('btnCode').onclick = async () => {
+  if (needData()) return;
+  try {
+    const code = await makeCode(snapshotState());
+    let copied = false; try { await navigator.clipboard.writeText(code); copied = true; } catch {}
+    $('codeIn').value = code;
+    shareMsg(`${copied ? 'Copied' : 'Code is in the box below. Select it and copy'}: ${code.length.toLocaleString()} characters.${code.length > 1900 ? ' Too long for one Discord message, so paste it into a .txt file or send the plan file instead.' : ''}`);
+  } catch (e) { shareMsg('Could not make a code: ' + esc(e.message), true); }
+};
+$('btnCodeLoad').onclick = async () => { try { restoreState(await readCode($('codeIn').value)); shareMsg('Shared plan loaded.'); } catch (e) { shareMsg(esc(e.message), true); } };
+$('importFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const t = (await f.text()).trim();
+    restoreState(t.startsWith('{') ? JSON.parse(t, reviv) : await readCode(t));
+    shareMsg(`Opened ${esc(f.name)}.`);
+  } catch (err) { shareMsg('Could not open that file: ' + esc(err.message), true); }
+  e.target.value = '';
+};
 
 renderHP();
 if ($('url').value && sheetId($('url').value)) $('btnTabs').click();
